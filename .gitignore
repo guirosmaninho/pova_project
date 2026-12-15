@@ -2,6 +2,9 @@
 __pycache__/
 *.pt
 *.mp4
-data/
+*.npz
+/data/*
+!/data/vehicles.npz
+!/data/vehicles.md
 results/
 .DS_Store

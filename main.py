@@ -3,6 +3,7 @@ import csv
 from pathlib import Path
 
 import cv2
+import numpy as np
 from ultralytics import YOLO
 
 
@@ -14,6 +15,13 @@ def track_vehicles(video_path):
     fps = video.get(cv2.CAP_PROP_FPS)
     width = int(video.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    calibration = video_path.with_suffix(".npz")
+    homography = None
+    if calibration.exists():
+        with np.load(calibration) as data:
+            area = data["pixels"]
+            homography = data["homography"]
+
     model = YOLO("yolov8s.pt")
 
     folder = Path("results")
@@ -27,7 +35,7 @@ def track_vehicles(video_path):
 
     with open(folder / f"{video_path.stem}.csv", "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["frame", "time_s", "vehicle_id", "x_px", "y_px", "vehicle_type"])
+        writer.writerow(["frame", "time_s", "vehicle_id", "x_px", "y_px", "vehicle_type", "x_m", "y_m"])
         frame_number = 0
 
         while True:
@@ -50,7 +58,12 @@ def track_vehicles(video_path):
                 # bottom centre is approximately the vehicle's position on the road
                 x = (x1 + x2) / 2
                 y = y2
-                writer.writerow([frame_number, frame_number / fps, vehicle_id, x, y, vehicle_type])
+                # only measure positions inside the calibrated area
+                x_m, y_m = "", ""
+                if homography is not None and cv2.pointPolygonTest(area, (x, y), False) >= 0:
+                    point = np.float32([[[x, y]]])
+                    x_m, y_m = cv2.perspectiveTransform(point, homography)[0, 0]
+                writer.writerow([frame_number, frame_number / fps, vehicle_id, x, y, vehicle_type, x_m, y_m])
 
                 label = f"{vehicle_type} {vehicle_id}"
                 position = (int(x1), max(36, int(y1) - 8))
@@ -58,6 +71,8 @@ def track_vehicles(video_path):
                 cv2.putText(frame, label, position, cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
                 cv2.circle(frame, (int(x), int(y)), 5, (0, 0, 255), -1)
 
+            if homography is not None:
+                cv2.polylines(frame, [area.astype(int)], True, (0, 255, 255), 3)
             output.write(frame)
             frame_number += 1
 
