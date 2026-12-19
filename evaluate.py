@@ -1,8 +1,6 @@
 import argparse
 import csv
-import math
 import pickle
-from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
@@ -31,9 +29,7 @@ def read_predictions(file, ground_truth):
         vehicle = row["vehicle_id"]
         t, x, y = (float(row[key]) for key in ("time_s", "x_px", "y_px"))
         if row["speed_kmh"]:
-            speed = float(row["speed_kmh"])
-            if math.isfinite(speed) and speed >= 0:
-                speeds[vehicle].append(speed)
+            speeds[vehicle].append(float(row["speed_kmh"]))
 
         if vehicle in previous and vehicle not in crossings:
             t0, x0, y0 = previous[vehicle]
@@ -51,13 +47,11 @@ def read_predictions(file, ground_truth):
 
 
 def match_speeds(predictions, cars):
-    times = [p[0] for p in predictions]
     candidates = []
     for index, car in enumerate(cars):
         t = car["intersections"][-1]["videoTime"]
-        for pos in range(bisect_right(times, t - 0.2), bisect_left(times, t + 0.2)):
-            time, lane, vehicle, speed = predictions[pos]
-            if lane in car["laneIndex"]:
+        for time, lane, vehicle, speed in predictions:
+            if lane in car["laneIndex"] and t - 0.2 < time < t + 0.2:
                 candidates.append((abs(time - t), index, vehicle, speed))
 
     # Prefer the closest crossing and count each vehicle only once.
