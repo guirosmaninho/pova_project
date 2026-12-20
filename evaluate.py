@@ -1,6 +1,5 @@
 import argparse
 import csv
-import math
 import pickle
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict, deque
@@ -106,7 +105,7 @@ def read_predictions(file, ground_truth, *, projected=None, homography=None, rec
         t, x, y = (float(row[key]) for key in ("time_s", "x_px", "y_px"))
         if row["speed_kmh"]:
             speed = float(row["speed_kmh"])
-            if math.isfinite(speed) and speed >= 0:
+            if 0 <= speed < np.inf:
                 speeds[vehicle].append(speed)
 
         if homography is not None:
@@ -172,8 +171,9 @@ def match_speeds(predictions, cars, *, matched=None):
     candidates = []
     for index, car in enumerate(cars):
         t = car["intersections"][-1]["videoTime"]
-        for pos in range(bisect_right(times, t - 0.2), bisect_left(times, t + 0.2)):
-            time, lane, vehicle, speed = predictions[pos]
+        start = bisect_right(times, t - 0.2)
+        end = bisect_left(times, t + 0.2)
+        for time, lane, vehicle, speed in predictions[start:end]:
             if lane in car["laneIndex"]:
                 candidates.append((abs(time - t), index, vehicle, speed))
 
@@ -193,7 +193,7 @@ def evaluate(file, ground_truth, start=0.0, duration=None, estimate_crossings=Fa
     recovered = [] if homography is not None else None
     predictions = read_predictions(file, ground_truth, projected=projected,
                                    homography=homography, recovered=recovered)
-    end = start + duration if duration is not None else math.inf
+    end = start + duration if duration is not None else np.inf
     predictions = [(t + start, lane, vehicle, speed)
                    for t, lane, vehicle, speed in predictions if t + start < end]
     cars = [car for car in ground_truth["cars"]
@@ -247,9 +247,9 @@ if __name__ == "__main__":
         if (homography.shape != (3, 3) or not np.isfinite(homography).all()
                 or np.linalg.matrix_rank(homography) != 3):
             parser.error("Expected a finite, invertible 3x3 homography")
-    if not math.isfinite(args.start) or args.start < 0:
+    if not np.isfinite(args.start) or args.start < 0:
         parser.error("--start must be finite and non-negative")
-    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+    if args.duration is not None and (not np.isfinite(args.duration) or args.duration <= 0):
         parser.error("--duration must be finite and positive")
     with args.trusted_gt.open("rb") as file:
         ground_truth = pickle.load(file, encoding="latin1")
